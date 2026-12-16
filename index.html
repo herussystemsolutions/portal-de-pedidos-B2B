@@ -654,6 +654,7 @@
   </div>
 
   <script>
+    const API_URL = 'COLE_AQUI_SUA_URL_EXEC_DO_APPS_SCRIPT';
     const ITENS_POR_PAGINA = 20;
 
     let clienteLogado = null;
@@ -666,6 +667,15 @@
 
     let carrinho = [];
     let indiceEditandoCarrinho = null;
+
+    async function chamarApi(acao, dados = {}) {
+      const resp = await fetch(API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ acao, ...dados })
+      });
+      return resp.json();
+    }
 
     function mostrarToast(mensagem, tipo = 'sucesso') {
       const container = document.getElementById('toast-container');
@@ -823,56 +833,66 @@
       btn.disabled = true;
       btn.innerText = 'Verificando...';
 
-      google.script.run.withSuccessHandler(res => {
-        btn.disabled = false;
-        btn.innerText = 'Entrar na Loja';
+      chamarApi('autenticarCliente', { cnpj, senha })
+        .then(res => {
+          btn.disabled = false;
+          btn.innerText = 'Entrar na Loja';
 
-        if (!res.sucesso) {
-          erroDiv.innerText = res.mensagem;
-          return;
-        }
+          if (!res.sucesso) {
+            erroDiv.innerText = res.mensagem;
+            return;
+          }
 
-        clienteLogado = res.cliente;
-        document.getElementById('header-razao').innerText = clienteLogado.nomeFantasia || clienteLogado.razaoSocial;
-        document.getElementById('header-cnpj').innerText = 'CNPJ: ' + (clienteLogado.cnpj || '-');
-        document.getElementById('header-detalhes').innerText =
-          `Endereço: ${clienteLogado.endereco || '-'} • Tel: ${clienteLogado.telefoneCelular || '-'}` +
-          (clienteLogado.nomeVendedor ? ` • Vendedor: ${clienteLogado.nomeVendedor}` : '');
+          clienteLogado = res.cliente;
+          document.getElementById('header-razao').innerText = clienteLogado.nomeFantasia || clienteLogado.razaoSocial;
+          document.getElementById('header-cnpj').innerText = 'CNPJ: ' + (clienteLogado.cnpj || '-');
+          document.getElementById('header-detalhes').innerText =
+            `Endereço: ${clienteLogado.endereco || '-'} • Tel: ${clienteLogado.telefoneCelular || '-'}` +
+            (clienteLogado.nomeVendedor ? ` • Vendedor: ${clienteLogado.nomeVendedor}` : '');
 
-        document.getElementById('tela-login').classList.add('hidden');
-        document.getElementById('tela-loja').classList.remove('hidden');
+          document.getElementById('tela-login').classList.add('hidden');
+          document.getElementById('tela-loja').classList.remove('hidden');
 
-        iniciarLoja();
-      }).autenticarCliente(cnpj, senha);
+          iniciarLoja();
+        })
+        .catch(err => {
+          btn.disabled = false;
+          btn.innerText = 'Entrar na Loja';
+          erroDiv.innerText = 'Erro de conexão com o servidor: ' + err.message;
+        });
     }
 
     function iniciarLoja() {
-      google.script.run.withSuccessHandler(dados => {
-        todosProdutos = dados.produtos;
-        produtosFiltradosAtuais = todosProdutos;
-        paginaCatalogoAtual = 1;
+      chamarApi('carregarDadosLoja')
+        .then(dados => {
+          todosProdutos = dados.produtos || [];
+          produtosFiltradosAtuais = todosProdutos;
+          paginaCatalogoAtual = 1;
 
-        const selectCat = document.getElementById('filtro-categoria');
-        selectCat.innerHTML = '<option value="">Todas as Categorias</option>';
-        const categorias = [...new Set(todosProdutos.map(p => p.categoria))].sort();
-        categorias.forEach(c => {
-          const opt = document.createElement('option');
-          opt.value = c;
-          opt.innerText = c;
-          selectCat.appendChild(opt);
+          const selectCat = document.getElementById('filtro-categoria');
+          selectCat.innerHTML = '<option value="">Todas as Categorias</option>';
+          const categorias = [...new Set(todosProdutos.map(p => p.categoria))].sort();
+          categorias.forEach(c => {
+            const opt = document.createElement('option');
+            opt.value = c;
+            opt.innerText = c;
+            selectCat.appendChild(opt);
+          });
+
+          const selectVia = document.getElementById('select-via');
+          selectVia.innerHTML = '';
+          (dados.condicoesPagamento || []).forEach(v => {
+            const opt = document.createElement('option');
+            opt.value = v.id;
+            opt.innerText = v.descricao;
+            selectVia.appendChild(opt);
+          });
+
+          renderizarProdutos(produtosFiltradosAtuais);
+        })
+        .catch(err => {
+          mostrarToast('Erro ao carregar catálogo: ' + err.message, 'erro');
         });
-
-        const selectVia = document.getElementById('select-via');
-        selectVia.innerHTML = '';
-        dados.condicoesPagamento.forEach(v => {
-          const opt = document.createElement('option');
-          opt.value = v.id;
-          opt.innerText = v.descricao;
-          selectVia.appendChild(opt);
-        });
-
-        renderizarProdutos(produtosFiltradosAtuais);
-      }).carregarDadosLoja();
     }
 
     function renderizarProdutos(lista) {
@@ -1108,19 +1128,25 @@
         itens: carrinho
       };
 
-      google.script.run.withSuccessHandler(res => {
-        btn.disabled = false;
-        btn.innerText = 'Confirmar e Enviar Pedido';
+      chamarApi('finalizarPedidoLoja', { payload })
+        .then(res => {
+          btn.disabled = false;
+          btn.innerText = 'Confirmar e Enviar Pedido';
 
-        if (res.sucesso) {
-          carrinho = [];
-          atualizarBadgeCarrinho();
-          document.getElementById('obs-pedido').value = '';
-          abrirModalPedido(res.idPedido);
-        } else {
-          mostrarToast(res.mensagem, 'erro');
-        }
-      }).finalizarPedidoLoja(payload);
+          if (res.sucesso) {
+            carrinho = [];
+            atualizarBadgeCarrinho();
+            document.getElementById('obs-pedido').value = '';
+            abrirModalPedido(res.idPedido);
+          } else {
+            mostrarToast(res.mensagem, 'erro');
+          }
+        })
+        .catch(err => {
+          btn.disabled = false;
+          btn.innerText = 'Confirmar e Enviar Pedido';
+          mostrarToast('Erro ao enviar pedido: ' + err.message, 'erro');
+        });
     }
 
     function renderizarPedidosPaginados() {
@@ -1179,11 +1205,15 @@
       listaDiv.innerHTML = 'Buscando histórico...';
       document.getElementById('paginacao-pedidos').innerHTML = '';
 
-      google.script.run.withSuccessHandler(pedidos => {
-        todosPedidosAtuais = pedidos || [];
-        paginaPedidosAtual = 1;
-        renderizarPedidosPaginados();
-      }).buscarPedidosCliente(clienteLogado.idCliente);
+      chamarApi('buscarPedidosCliente', { idCliente: clienteLogado.idCliente })
+        .then(pedidos => {
+          todosPedidosAtuais = pedidos || [];
+          paginaPedidosAtual = 1;
+          renderizarPedidosPaginados();
+        })
+        .catch(() => {
+          listaDiv.innerHTML = '<p style="color:var(--danger);">Erro ao carregar pedidos.</p>';
+        });
     }
 
     function mudarAba(aba) {
