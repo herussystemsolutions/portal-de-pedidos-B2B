@@ -5,11 +5,42 @@
 
 const PASTA_IMAGENS_ID = '15Nm3azetXJZKFNmvJclOL9fucw9qYG08';
 
+function responderJson(dados) {
+  return ContentService
+    .createTextOutput(JSON.stringify(dados))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function executarAcaoApi(acao, params) {
+  switch (acao) {
+    case 'autenticarCliente':
+      return autenticarCliente(params.cnpj, params.senha);
+    case 'carregarDadosLoja':
+      return carregarDadosLoja();
+    case 'finalizarPedidoLoja':
+      return finalizarPedidoLoja(params.payload);
+    case 'buscarPedidosCliente':
+      return buscarPedidosCliente(params.idCliente);
+    default:
+      return { sucesso: false, mensagem: 'Ação inválida: ' + acao };
+  }
+}
+
 function doGet(e) {
-  return HtmlService.createHtmlOutputFromFile('Index')
-    .setTitle('Portal de Pedidos B2B')
-    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)
-    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+  const params = (e && e.parameter) ? e.parameter : {};
+  if (!params.acao) {
+    return responderJson({ online: true, servico: 'Portal de Pedidos B2B API' });
+  }
+  return responderJson(executarAcaoApi(params.acao, params));
+}
+
+function doPost(e) {
+  try {
+    const corpo = (e && e.postData && e.postData.contents) ? JSON.parse(e.postData.contents) : {};
+    return responderJson(executarAcaoApi(corpo.acao, corpo));
+  } catch (err) {
+    return responderJson({ sucesso: false, mensagem: 'Erro na requisição: ' + err.message });
+  }
 }
 
 function limparCNPJ(cnpj) {
